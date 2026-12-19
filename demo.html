@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncPad live demo</title>
+<meta name="claude:search" content="An interactive demo of SyncPad, a real-time collaborative text editor like Google Docs. Three simulated users type into the same document with live coloured cursors, adjustable network delay, offline mode, view-only permissions and revision history, while a server panel logs every operation. Below it, plain-language notes explain the project and how operational transformation keeps every copy in sync.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--soft:light-dark(#f3f4f6,#171b22);--ink:light-dark(#101317,#eef0f3);--mute:light-dark(#555c69,#9ba3b1);--line:light-dark(#dde0e6,#2b313b);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a;--mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0}
+button,select,input{font:inherit;font-size:15px}
+button{min-height:40px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600;cursor:pointer}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:6px solid var(--red);position:relative}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-14px;height:4px;background:var(--blue)}
+.top .wrap{display:flex;align-items:center;gap:16px;padding-block:18px 20px;flex-wrap:wrap}
+.logo{width:34px;height:34px;border-radius:50%;border:7px solid var(--red);box-shadow:0 0 0 4px var(--bg),0 0 0 8px var(--blue);flex:none}
+.top h1{font-size:clamp(32px,5vw,46px);font-weight:800}
+.top p{margin:0;color:var(--mute);flex:1 1 320px}
+</style>
+<header class="top"><div class="wrap">
+  <span class="logo"></span>
+  <h1>SyncPad</h1>
+  <p>Three people, one document, edited at the same moment. Type in any box, turn the network slow, take someone offline, and watch every copy end up identical.</p>
+</div></header>
+
+<style>
+.demo{padding-block:34px 28px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+.bar label{display:flex;align-items:center;gap:10px;font-weight:600}
+.bar input[type=range]{width:160px;accent-color:var(--blue)}
+.sync{margin-left:auto;font-weight:800;padding:6px 14px;border-radius:99px;background:var(--green);color:#fff}
+.sync.busy{background:var(--amber);color:#111}
+.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.pane{border:1.5px solid var(--line);border-top:8px solid var(--c);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap;background:var(--soft)}
+.ph b{font-size:18px}
+.av{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.pill{margin-left:auto;font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--green);color:#fff;white-space:nowrap}
+.pill.off{background:var(--amber);color:#111}.pill.save{background:var(--blue)}
+.pc{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1.5px solid var(--line)}
+.pc button,.pc select{min-height:36px;padding:4px 10px;font-size:14px;border-radius:8px}
+.pc select{border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.ro{background:var(--amber);color:#111;font-size:13px;font-weight:700;padding:4px 12px;display:none}
+.pane.viewer .ro{display:block}
+.ed{position:relative;height:290px}
+.ed textarea,.ed .mir{position:absolute;inset:0;margin:0;border:0;width:100%;height:100%;padding:22px 14px 14px;font:15px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;tab-size:4;overflow-y:scroll}
+.ed textarea{background:transparent;color:var(--ink);resize:none;outline:none;border-radius:0}
+.ed textarea:focus{box-shadow:inset 0 0 0 2px var(--c)}
+.mir{color:transparent;pointer-events:none;scrollbar-width:none}.mir::-webkit-scrollbar{display:none}
+.sel{background:color-mix(in srgb,var(--k) 30%,transparent)}
+.car{position:relative;border-left:2px solid var(--k);margin:0 -1px}
+.car i{position:absolute;bottom:100%;left:-2px;background:var(--k);color:#fff;font:700 11px/1.4 Figtree,sans-serif;font-style:normal;padding:0 6px;border-radius:4px 4px 4px 0;white-space:nowrap}
+.note{font-size:13px;color:var(--mute);padding:6px 12px;min-height:30px;border-top:1.5px solid var(--line)}
+.sample{font-size:13px;color:var(--mute);margin:10px 0 0}
+</style>
+<section class="demo wrap" aria-label="Live demo">
+  <div class="bar">
+    <label>Network delay <input id="lat" type="range" min="0" max="2000" step="50" value="400"><span id="latv">400 ms</span></label>
+    <button id="race">Type at the same spot</button>
+    <button id="reset">Reset</button>
+    <span id="sync" class="sync">All copies match</span>
+  </div>
+  <div class="panes" id="panes"></div>
+  <p class="sample">Sample people and text. Everything runs in your browser, and a simulated server sits in the middle using the same sync code as the real Node.js app.</p>
+</section>
+
+<style>
+.srv{padding-block:8px 40px}
+.sgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.sgrid{grid-template-columns:minmax(0,1fr)}}
+.card{border:1.5px solid var(--line);border-radius:14px;padding:16px;background:var(--soft)}
+.card h2{font-size:22px;font-weight:800;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card h2 small{font:600 14px Figtree,sans-serif;color:var(--mute)}
+.stats{display:flex;gap:24px;margin:12px 0;flex-wrap:wrap}
+.stats div{display:grid}.stats b{font-size:32px;font-weight:800;line-height:1}.stats span{font-size:13px;color:var(--mute)}
+.log{list-style:none;margin:0;padding:0;font:13px/1.5 var(--mono);max-height:260px;overflow-y:auto}
+.log li{padding:5px 0;border-top:1px solid var(--line);display:flex;gap:8px}
+.log li b{color:var(--k);flex:none}
+.log em{font-style:normal;background:var(--amber);color:#111;padding:0 5px;border-radius:4px;font-family:Figtree,sans-serif;font-weight:700}
+.log .bad{color:var(--red)}
+.hist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.hist li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg);border-radius:10px;padding:8px 10px}
+.hist li div{flex:1}.hist small{display:block;color:var(--mute)}
+.hist button{min-height:34px;padding:2px 10px;font-size:13px}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row input{flex:1;min-height:40px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 12px}
+.prev{white-space:pre-wrap;font:13px/1.55 var(--mono);background:var(--bg);border-radius:10px;padding:10px;margin:8px 0 0;max-height:180px;overflow:auto}
+</style>
+<section class="srv wrap" aria-label="Server">
+  <div class="sgrid">
+    <div class="card">
+      <h2>Server <small>Node.js + WebSocket, single source of truth</small></h2>
+      <div class="stats">
+        <div><b id="rev">0</b><span>revision</span></div>
+        <div><b id="len">0</b><span>characters</span></div>
+        <div><b id="reb">0</b><span>edits rebased</span></div>
+        <div><b id="conn">3</b><span>connected</span></div>
+      </div>
+      <ul class="log" id="log"></ul>
+    </div>
+    <div class="card">
+      <h2>Revision history</h2>
+      <form class="row" id="saveF"><input id="label" placeholder="Name this version" aria-label="Version name"><button>Save version</button></form>
+      <ul class="hist" id="hist"></ul>
+      <pre class="prev" id="prev" hidden></pre>
+    </div>
+  </div>
+</section>
+
+<style>
+.plain{background:var(--blue);color:#fff;padding-block:48px}
+.plain h2{font-size:clamp(30px,4.4vw,46px);font-weight:800;max-width:820px}
+.plain p.lead{font-size:18px;max-width:720px;opacity:.92}
+.pts{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.pts li{background:rgba(255,255,255,.1);border-radius:14px;padding:16px;border-left:6px solid var(--amber)}
+.pts b{display:block;font-size:18px;margin-bottom:4px}
+</style>
+<section class="plain"><div class="wrap">
+  <h2>What this project is, in plain words</h2>
+  <p class="lead">SyncPad is a small Google Docs: a web page where several people open the same document and type into it together, seeing each other's changes as they happen.</p>
+  <ul class="pts">
+    <li><b>Live updates</b>Every keystroke is sent through a WebSocket, a connection that stays open, so others see it in a fraction of a second without refreshing.</li>
+    <li><b>Visible cursors</b>Each person has a colour. You see where their caret is, their name tag and what they have selected.</li>
+    <li><b>Simultaneous edits</b>If two people type in the same spot at the same time, the server adjusts the later edit so nothing is lost and everyone ends up with the same text.</li>
+    <li><b>Reconnection</b>Lose Wi-Fi and keep typing. When you come back, you receive only what you missed, and your waiting edits are merged in.</li>
+    <li><b>Revision history</b>Save versions, look at old ones and restore one if something goes wrong.</li>
+    <li><b>Permissions</b>The owner decides who can edit and who can only view. The server enforces it, so a viewer's edits are refused.</li>
+  </ul>
+</div></section>
+
+<style>
+.flow{padding-block:48px}
+.flow h2{font-size:clamp(28px,4vw,42px);font-weight:800}
+.flow>p{color:var(--mute);max-width:700px}
+.line{list-style:none;margin:34px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative}
+.line::before{content:"";position:absolute;left:7%;right:7%;top:15px;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--red) 0 28%,var(--blue) 28% 72%,var(--green) 72%)}
+.line li{position:relative;text-align:center;padding:0 6px}
+.line li::before{content:"";display:block;width:40px;height:40px;margin:0 auto 12px;border-radius:50%;background:var(--bg);border:8px solid var(--ink);position:relative}
+.line b{display:block;font-size:16px}.line span{font-size:14px;color:var(--mute)}
+@media(max-width:820px){.line{grid-template-columns:minmax(0,1fr);gap:18px}.line::before{left:15px;right:auto;top:10px;bottom:10px;width:10px;height:auto;background:linear-gradient(180deg,var(--red) 0 28%,var(--blue) 28% 72%,var(--green) 72%)}.line li{text-align:left;padding-left:56px}.line li::before{position:absolute;left:0;top:0;margin:0}}
+</style>
+<section class="flow wrap">
+  <h2>How one keystroke travels</h2>
+  <p>The same path runs in the full app. The red stretch happens in your browser, the blue one on the server and the green one on everyone else's screen.</p>
+  <ol class="line">
+    <li><b>You type</b><span>React notices the text changed</span></li>
+    <li><b>Make an op</b><span>"insert 'a' at 42", tagged with your revision</span></li>
+    <li><b>WebSocket</b><span>sent instantly over an open connection</span></li>
+    <li><b>Transform</b><span>server shifts it past edits you hadn't seen</span></li>
+    <li><b>Save</b><span>op and new text written to PostgreSQL</span></li>
+    <li><b>Broadcast</b><span>sent to everyone else in the document</span></li>
+    <li><b>Apply</b><span>their editors update and keep their cursors in place</span></li>
+  </ol>
+</section>
+
+<style>
+.stack{background:var(--soft);padding-block:44px;border-top:6px solid var(--green)}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin-top:22px}
+.sg div{background:var(--bg);border-radius:14px;padding:16px;border-top:6px solid var(--k)}
+.sg b{font-size:20px;display:block}
+.stack h2{font-size:clamp(28px,4vw,40px);font-weight:800}
+.shows{margin-top:28px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.shows span{font-weight:800;padding:6px 14px;border-radius:99px;color:#fff}
+</style>
+<section class="stack"><div class="wrap">
+  <h2>What each part of the stack does</h2>
+  <div class="sg">
+    <div style="--k:var(--red)"><b>React</b>Draws the editor, the coloured cursors, the share panel and the history panel.</div>
+    <div style="--k:var(--blue)"><b>WebSockets</b>A two-way, always-open line between browser and server for edits, cursors and who is online.</div>
+    <div style="--k:var(--amber)"><b>Node.js</b>Puts every edit in order, transforms ones that clash, checks permissions and broadcasts.</div>
+    <div style="--k:var(--green)"><b>PostgreSQL</b>Stores users, documents, who may access them, every edit, and saved versions.</div>
+  </div>
+  <div class="shows"><b>Shows off:</b><span style="background:var(--red)">networking</span><span style="background:var(--blue)">state synchronisation</span><span style="background:var(--green)">real-time systems</span></div>
+</div></section>
+
+<style>
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.show{opacity:1}
+footer{padding:22px 0;color:var(--mute);font-size:14px}
+</style>
+<footer class="wrap">SyncPad demo · the full React + Node.js + PostgreSQL source comes with this page.</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+// SyncPad operational transform (OT) engine.
+// An operation is a list of components that walk the whole document:
+//   positive number  -> retain (keep) that many characters
+//   string           -> insert that text
+//   negative number  -> delete that many characters
+// The same file is used by the server and the browser client.
+
+const isRetain = (o) => typeof o === 'number' && o > 0;
+const isDelete = (o) => typeof o === 'number' && o < 0;
+const isInsert = (o) => typeof o === 'string';
+
+class TextOp {
+  constructor() {
+    this.ops = [];
+    this.baseLength = 0;   // length of the document before applying
+    this.targetLength = 0; // length after applying
+  }
+
+  static fromJSON(ops) {
+    const op = new TextOp();
+    if (!Array.isArray(ops)) throw new Error('op must be an array');
+    for (const o of ops) {
+      if (isRetain(o)) op.retain(o);
+      else if (isInsert(o)) op.insert(o);
+      else if (isDelete(o)) op.delete(o);
+      else throw new Error('invalid op component: ' + JSON.stringify(o));
+    }
+    return op;
+  }
+
+  toJSON() { return this.ops; }
+
+  retain(n) {
+    if (n === 0) return this;
+    this.baseLength += n;
+    this.targetLength += n;
+    const last = this.ops.length - 1;
+    if (isRetain(this.ops[last])) this.ops[last] += n;
+    else this.ops.push(n);
+    return this;
+  }
+
+  insert(s) {
+    if (!s) return this;
+    this.targetLength += s.length;
+    const ops = this.ops, last = ops.length - 1;
+    if (isInsert(ops[last])) ops[last] += s;
+    else if (isDelete(ops[last])) {
+      // keep inserts before deletes so equal ops have one canonical form
+      if (isInsert(ops[last - 1])) ops[last - 1] += s;
+      else { ops.push(ops[last]); ops[last] = s; }
+    } else ops.push(s);
+    return this;
+  }
+
+  delete(n) {
+    if (typeof n === 'string') n = n.length;
+    if (n === 0) return this;
+    if (n > 0) n = -n;
+    this.baseLength -= n;
+    const last = this.ops.length - 1;
+    if (isDelete(this.ops[last])) this.ops[last] += n;
+    else this.ops.push(n);
+    return this;
+  }
+
+  isNoop() {
+    return this.ops.length === 0 || (this.ops.length === 1 && isRetain(this.ops[0]));
+  }
+
+  apply(str) {
+    if (str.length !== this.baseLength) {
+      throw new Error(`op base length ${this.baseLength} != doc length ${str.length}`);
+    }
+    const out = [];
+    let i = 0;
+    for (const o of this.ops) {
+      if (isRetain(o)) { out.push(str.slice(i, i + o)); i += o; }
+      else if (isInsert(o)) out.push(o);
+      else i -= o;
+    }
+    return out.join('');
+  }
+
+  // Build the inverse op (used for undo / revision restore previews).
+  invert(str) {
+    const inv = new TextOp();
+    let i = 0;
+    for (const o of this.ops) {
+      if (isRetain(o)) { inv.retain(o); i += o; }
+      else if (isInsert(o)) inv.delete(o.length);
+      else { inv.insert(str.slice(i, i - o)); i -= o; }
+    }
+    return inv;
+  }
+
+  // Combine a then b into one op with the same effect.
+  static compose(a, b) {
+    if (a.targetLength !== b.baseLength) throw new Error('compose: length mismatch');
+    const op = new TextOp();
+    const A = a.ops.slice(), B = b.ops.slice();
+    let i1 = 0, i2 = 0, o1 = A[i1++], o2 = B[i2++];
+    while (o1 !== undefined || o2 !== undefined) {
+      if (isDelete(o1)) { op.delete(o1); o1 = A[i1++]; continue; }
+      if (isInsert(o2)) { op.insert(o2); o2 = B[i2++]; continue; }
+      if (o1 === undefined || o2 === undefined) throw new Error('compose: op too short');
+      if (isRetain(o1) && isRetain(o2)) {
+        if (o1 > o2) { op.retain(o2); o1 -= o2; o2 = B[i2++]; }
+        else if (o1 === o2) { op.retain(o1); o1 = A[i1++]; o2 = B[i2++]; }
+        else { op.retain(o1); o2 -= o1; o1 = A[i1++]; }
+      } else if (isInsert(o1) && isDelete(o2)) {
+        if (o1.length > -o2) { o1 = o1.slice(-o2); o2 = B[i2++]; }
+        else if (o1.length === -o2) { o1 = A[i1++]; o2 = B[i2++]; }
+        else { o2 += o1.length; o1 = A[i1++]; }
+      } else if (isInsert(o1) && isRetain(o2)) {
+        if (o1.length > o2) { op.insert(o1.slice(0, o2)); o1 = o1.slice(o2); o2 = B[i2++]; }
+        else if (o1.length === o2) { op.insert(o1); o1 = A[i1++]; o2 = B[i2++]; }
+        else { op.insert(o1); o2 -= o1.length; o1 = A[i1++]; }
+      } else if (isRetain(o1) && isDelete(o2)) {
+        if (o1 > -o2) { op.delete(o2); o1 += o2; o2 = B[i2++]; }
+        else if (o1 === -o2) { op.delete(o2); o1 = A[i1++]; o2 = B[i2++]; }
+        else { op.delete(o1); o2 += o1; o1 = A[i1++]; }
+      }
+    }
+    return op;
+  }
+
+  // Given two ops made at the same time on the same document, return
+  // [a', b'] so that apply(apply(doc, a), b') === apply(apply(doc, b), a').
+  // When both insert at the same spot, a's text goes first.
+  static transform(a, b) {
+    if (a.baseLength !== b.baseLength) throw new Error('transform: base length mismatch');
+    const a2 = new TextOp(), b2 = new TextOp();
+    const A = a.ops.slice(), B = b.ops.slice();
+    let i1 = 0, i2 = 0, o1 = A[i1++], o2 = B[i2++];
+    while (o1 !== undefined || o2 !== undefined) {
+      if (isInsert(o1)) { a2.insert(o1); b2.retain(o1.length); o1 = A[i1++]; continue; }
+      if (isInsert(o2)) { a2.retain(o2.length); b2.insert(o2); o2 = B[i2++]; continue; }
+      if (o1 === undefined || o2 === undefined) throw new Error('transform: op too short');
+      let m;
+      if (isRetain(o1) && isRetain(o2)) {
+        if (o1 > o2) { m = o2; o1 -= o2; o2 = B[i2++]; }
+        else if (o1 === o2) { m = o2; o1 = A[i1++]; o2 = B[i2++]; }
+        else { m = o1; o2 -= o1; o1 = A[i1++]; }
+        a2.retain(m); b2.retain(m);
+      } else if (isDelete(o1) && isDelete(o2)) {
+        // both deleted the same text: nothing left to do for that span
+        if (-o1 > -o2) { o1 -= o2; o2 = B[i2++]; }
+        else if (o1 === o2) { o1 = A[i1++]; o2 = B[i2++]; }
+        else { o2 -= o1; o1 = A[i1++]; }
+      } else if (isDelete(o1) && isRetain(o2)) {
+        if (-o1 > o2) { m = o2; o1 += o2; o2 = B[i2++]; }
+        else if (-o1 === o2) { m = o2; o1 = A[i1++]; o2 = B[i2++]; }
+        else { m = -o1; o2 += o1; o1 = A[i1++]; }
+        a2.delete(m);
+      } else if (isRetain(o1) && isDelete(o2)) {
+        if (o1 > -o2) { m = -o2; o1 += o2; o2 = B[i2++]; }
+        else if (o1 === -o2) { m = o1; o1 = A[i1++]; o2 = B[i2++]; }
+        else { m = o1; o2 += o1; o1 = A[i1++]; }
+        b2.delete(m);
+      }
+    }
+    return [a2, b2];
+  }
+}
+
+// Build an op that turns oldText into newText (one changed region).
+function diffToOp(oldText, newText) {
+  let start = 0;
+  const minLen = Math.min(oldText.length, newText.length);
+  while (start < minLen && oldText[start] === newText[start]) start++;
+  let endOld = oldText.length, endNew = newText.length;
+  while (endOld > start && endNew > start && oldText[endOld - 1] === newText[endNew - 1]) {
+    endOld--; endNew--;
+  }
+  return new TextOp()
+    .retain(start)
+    .delete(endOld - start)
+    .insert(newText.slice(start, endNew))
+    .retain(oldText.length - endOld);
+}
+
+// Move a cursor index through an op so it stays on the same character.
+function transformIndex(op, index) {
+  let newIndex = index, cur = 0;
+  for (const o of op.ops) {
+    if (cur > index) break;
+    if (isRetain(o)) cur += o;
+    else if (isInsert(o)) { if (cur < index) newIndex += o.length; else if (cur === index) newIndex += o.length; }
+    else { newIndex -= Math.min(index - cur, -o); cur -= o; }
+  }
+  return Math.max(0, newIndex);
+}
+
+// Client side of the protocol (a "Jupiter"-style state machine).
+// At most one op is in flight to the server; anything typed meanwhile is
+// buffered and composed, then sent once the server acknowledges.
+class SyncClient {
+  constructor(revision, { send, applyRemote }) {
+    this.revision = revision;
+    this.outstanding = null; // { op, id } sent, waiting for ack
+    this.buffer = null;      // TextOp typed while waiting
+    this.send = send;
+    this.applyRemote = applyRemote;
+    this.seq = 0;
+    this.clientId = Math.random().toString(36).slice(2, 10);
+  }
+
+  get pending() { return !!(this.outstanding || this.buffer); }
+
+  nextId() { return `${this.clientId}:${++this.seq}`; }
+
+  applyLocal(op) {
+    if (op.isNoop()) return;
+    if (!this.outstanding) {
+      this.outstanding = { op, id: this.nextId() };
+      this.send(this.revision, this.outstanding.op, this.outstanding.id);
+    } else if (!this.buffer) this.buffer = op;
+    else this.buffer = TextOp.compose(this.buffer, op);
+  }
+
+  serverAck() {
+    this.revision++;
+    if (this.buffer) {
+      this.outstanding = { op: this.buffer, id: this.nextId() };
+      this.buffer = null;
+      this.send(this.revision, this.outstanding.op, this.outstanding.id);
+    } else this.outstanding = null;
+  }
+
+  serverOp(op) {
+    if (this.outstanding) {
+      const [o2, op2] = TextOp.transform(this.outstanding.op, op);
+      this.outstanding.op = o2;
+      op = op2;
+    }
+    if (this.buffer) {
+      const [b2, op2] = TextOp.transform(this.buffer, op);
+      this.buffer = b2;
+      op = op2;
+    }
+    this.revision++;
+    this.applyRemote(op);
+    return op;
+  }
+
+  // After a reconnect the server replays ops we missed. If one of them is our
+  // own in-flight op, the server already has it: treat it as an ack.
+  catchUp(ops) {
+    for (const { op, opId } of ops) {
+      if (this.outstanding && opId === this.outstanding.id) this.serverAck();
+      else this.serverOp(TextOp.fromJSON(op));
+    }
+  }
+
+  // Re-send the in-flight op after reconnecting (it is now based on the
+  // latest revision because catchUp transformed it).
+  resend() {
+    if (this.outstanding) this.send(this.revision, this.outstanding.op, this.outstanding.id);
+  }
+}
+
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const START = 'Weekend trip plan\n\n- Saturday: catch the 9:00 train\n- Lunch by the lake\n- Sunday: museum, then home\n';
+const PHRASES = [' (bring snacks)', ' and a walk', ' — book tickets', ' (rain plan: cafe)', ' with Sam', ' at noon', '\n- Buy a city pass'];
+
+let latency = 400, rebased = 0, toastT;
+const S = { doc: START, rev: 0, hist: [], conns: new Set(), roles: {}, snaps: [] };
+const people = [
+  { name: 'Alice', color: '#e6261f' },
+  { name: 'Bob', color: '#0a5cff' },
+  { name: 'Carol', color: '#00a05a' },
+].map((p, id) => ({ ...p, id, online: true, session: 0, text: START, cursors: {}, up: {}, down: {}, bot: false, botPos: -1, botLeft: '', role: 'editor', sync: null, note: '' }));
+
+const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2600); };
+
+// ---------- network: ordered links with delay ----------
+// each link is a FIFO queue, like a TCP connection: messages never overtake
+function deliver(link, fn) {
+  const t = Math.max(link.t || 0, performance.now() + latency * (0.5 + Math.random()));
+  link.t = t;
+  (link.q || (link.q = [])).push({ t, fn });
+  if (!link.busy) pump(link);
+}
+function pump(link) {
+  const m = link.q[0];
+  if (!m) { link.busy = false; return; }
+  link.busy = true;
+  setTimeout(() => { link.q.shift(); m.fn(); pump(link); }, Math.max(0, m.t - performance.now()));
+}
+function up(p, msg) {
+  if (!p.online) return;
+  const s = p.session;
+  deliver(p.up, () => { if (p.online && p.session === s) serverRecv(p, msg); });
+}
+function down(p, msg) {
+  if (!p.online || !S.conns.has(p.id)) return;
+  const s = p.session;
+  deliver(p.down, () => { if (p.online && p.session === s) clientRecv(p, msg); });
+}
+
+// ---------- server ----------
+function log(html, color) {
+  const li = document.createElement('li');
+  li.style.setProperty('--k', color || 'var(--mute)');
+  li.innerHTML = html;
+  $('log').prepend(li);
+  while ($('log').children.length > 60) $('log').lastChild.remove();
+}
+function describe(op) {
+  let pos = 0, parts = [];
+  for (const o of op.ops) {
+    if (typeof o === 'string') parts.push(`inserted "${esc(o.replace(/\n/g, '⏎'))}" at ${pos}`);
+    else if (o < 0) { parts.push(`deleted ${-o} char${o < -1 ? 's' : ''} at ${pos}`); pos -= o; }
+    else pos += o;
+  }
+  return parts.join(', ') || 'no change';
+}
+function commit(op, opId, who, fromId) {
+  S.doc = op.apply(S.doc);
+  S.rev++;
+  S.hist.push({ op: op.toJSON(), opId });
+  for (const id of S.conns) {
+    const q = people[id];
+    down(q, id === fromId ? { type: 'ack' } : { type: 'op', op: op.toJSON(), opId, from: fromId });
+  }
+  if (S.rev % 60 === 0) snapshot('Autosave', who);
+  renderServer();
+}
+function serverRecv(p, m) {
+  if (m.type === 'join') {
+    S.conns.add(p.id);
+    if (Number.isInteger(m.rev) && m.rev <= S.rev) {
+      const ops = S.hist.slice(m.rev);
+      down(p, { type: 'catchup', ops });
+      log(`<b>${p.name}</b> reconnected at rev ${m.rev}; sent ${ops.length} missed change${ops.length === 1 ? '' : 's'}`, p.color);
+    } else {
+      down(p, { type: 'init', doc: S.doc, rev: S.rev });
+      log(`<b>${p.name}</b> joined fresh at rev ${S.rev}`, p.color);
+    }
+    renderServer();
+    return;
+  }
+  if (m.type === 'cursor') {
+    for (const id of S.conns) if (id !== p.id) down(people[id], { type: 'cursor', from: p.id, pos: m.pos, end: m.end });
+    return;
+  }
+  if (m.type === 'op') {
+    if (S.roles[p.id] === 'viewer') {
+      log(`<b>${p.name}</b> <span class="bad">edit rejected: view-only access</span>`, p.color);
+      down(p, { type: 'reject' });
+      return;
+    }
+    if (S.hist.some((h) => h.opId === m.opId)) return;
+    let op = TextOp.fromJSON(m.op);
+    const behind = S.rev - m.rev;
+    for (const h of S.hist.slice(m.rev)) op = TextOp.transform(op, TextOp.fromJSON(h.op))[0];
+    if (behind) rebased++;
+    log(`<b>${p.name}</b><span>rev ${S.rev + 1}: ${describe(op)}${behind ? ` <em>rebased over ${behind}</em>` : ''}</span>`, p.color);
+    commit(op, m.opId, p.name, p.id);
+  }
+}
+function snapshot(label, who) {
+  S.snaps.unshift({ id: Date.now() + Math.random(), label, who, rev: S.rev, doc: S.doc, at: new Date() });
+  renderHist();
+}
+function restore(snap) {
+  snapshot('Before restore', 'You');
+  const op = new TextOp().delete(S.doc.length).insert(snap.doc);
+  if (op.isNoop()) return;
+  log(`<b>History</b><span>restored “${esc(snap.label)}” (rev ${snap.rev}) as a new edit</span>`, 'var(--amber)');
+  commit(op, 'restore:' + Date.now(), 'You', -1);
+  toast(`Restored “${snap.label}”. Everyone's copy updates.`);
+}
+
+// ---------- clients ----------
+function makeSync(p, rev) {
+  p.sync = new SyncClient(rev, {
+    send: (r, op, opId) => up(p, { type: 'op', rev: r, op: op.toJSON(), opId }),
+    applyRemote: (op) => remoteApply(p, op),
+  });
+}
+function moveCursors(p, op) {
+  for (const k in p.cursors) {
+    const c = p.cursors[k];
+    p.cursors[k] = { pos: transformIndex(op, c.pos), end: transformIndex(op, c.end) };
+  }
+  if (p.botPos >= 0) p.botPos = transformIndex(op, p.botPos);
+}
+function remoteApply(p, op) {
+  const ta = p.el.ta, focused = document.activeElement === ta;
+  const a = transformIndex(op, ta.selectionStart), b = transformIndex(op, ta.selectionEnd);
+  p.text = op.apply(p.text);
+  moveCursors(p, op);
+  ta.value = p.text;
+  if (focused) ta.setSelectionRange(a, b);
+  renderMirror(p);
+}
+function clientRecv(p, m) {
+  switch (m.type) {
+    case 'init': p.text = m.doc; p.el.ta.value = m.doc; makeSync(p, m.rev); p.note = 'Loaded the latest version.'; break;
+    case 'catchup': {
+      const n = m.ops.length;
+      p.sync.catchUp(m.ops);
+      p.sync.resend();
+      p.note = n ? `Caught up on ${n} change${n === 1 ? '' : 's'} made while away.` : 'Back online. Nothing was missed.';
+      break;
+    }
+    case 'ack': p.sync.serverAck(); break;
+    case 'op': p.sync.serverOp(TextOp.fromJSON(m.op)); break;
+    case 'cursor': p.cursors[m.from] = { pos: m.pos, end: m.end }; break;
+    case 'role': p.role = m.role; p.note = m.role === 'viewer' ? 'Owner made you a viewer.' : 'Owner gave you edit access.'; break;
+    case 'reject': resync(p); p.note = 'Edit refused by the server; reloaded.'; break;
+  }
+  renderPane(p);
+}
+function resync(p) {
+  // drop local state and load the server's copy again
+  p.session++; p.up = {}; p.down = {}; p.sync = null;
+  S.conns.delete(p.id); // the old connection is closed
+  up(p, { type: 'join' });
+}
+function localEdit(p, newText) {
+  if (!p.sync) { p.el.ta.value = p.text; return; }
+  const op = diffToOp(p.text, newText);
+  p.text = newText;
+  moveCursors(p, op);
+  p.sync.applyLocal(op);
+  renderPane(p);
+}
+function sendCursor(p, pos, end) { up(p, { type: 'cursor', pos, end }); }
+
+function setOnline(p, on) {
+  p.online = on;
+  p.session++; p.up = {}; p.down = {};
+  if (!on) {
+    S.conns.delete(p.id);
+    for (const q of people) delete q.cursors[p.id];
+    log(`<b>${p.name}</b> lost connection`, p.color);
+    p.note = 'Offline: keep typing, edits wait here.';
+  } else {
+    p.note = 'Reconnecting…';
+    up(p, { type: 'join', rev: p.sync ? p.sync.revision : undefined });
+  }
+  people.forEach(renderPane);
+  renderServer();
+}
+
+// ---------- rendering ----------
+function mirrorHTML(p) {
+  const text = p.text;
+  const marks = Object.entries(p.cursors)
+    .filter(([id]) => people[id].online)
+    .map(([id, c]) => ({ who: people[id], pos: Math.min(c.pos, text.length), from: Math.min(c.pos, c.end, text.length), to: Math.min(Math.max(c.pos, c.end), text.length) }));
+  const pts = [...new Set([0, text.length, ...marks.flatMap((m) => [m.from, m.to, m.pos])])].sort((a, b) => a - b);
+  let h = '';
+  for (let i = 0; i < pts.length; i++) {
+    const at = pts[i];
+    for (const m of marks) if (m.pos === at) h += `<span class="car" style="--k:${m.who.color}"><i>${m.who.name}</i></span>`;
+    const nx = pts[i + 1];
+    if (nx === undefined) break;
+    const seg = esc(text.slice(at, nx));
+    const sel = marks.find((m) => m.from <= at && m.to >= nx && m.from !== m.to);
+    h += sel ? `<span class="sel" style="--k:${sel.who.color}">${seg}</span>` : seg;
+  }
+  return h + '\n ';
+}
+function renderMirror(p) {
+  p.el.mir.innerHTML = mirrorHTML(p);
+  p.el.mir.scrollTop = p.el.ta.scrollTop;
+}
+function renderPane(p) {
+  const e = p.el;
+  const waiting = p.sync ? (p.sync.outstanding ? 1 : 0) + (p.sync.buffer ? 1 : 0) : 0;
+  e.pill.className = 'pill' + (!p.online ? ' off' : waiting ? ' save' : '');
+  e.pill.textContent = !p.online ? (waiting ? 'Offline · edits waiting' : 'Offline') : waiting ? 'Sending…' : 'Live';
+  e.net.textContent = p.online ? 'Go offline' : 'Reconnect';
+  e.net.classList.toggle('on', !p.online);
+  e.bot.classList.toggle('on', p.bot);
+  e.bot.textContent = p.bot ? 'Stop auto-type' : 'Auto-type';
+  e.box.classList.toggle('viewer', p.role === 'viewer');
+  e.ta.readOnly = p.role === 'viewer';
+  e.note.textContent = p.note;
+  if (e.role) e.role.value = S.roles[p.id] || 'editor';
+  renderMirror(p);
+}
+function renderServer() {
+  $('rev').textContent = S.rev;
+  $('len').textContent = S.doc.length;
+  $('reb').textContent = rebased;
+  $('conn').textContent = S.conns.size;
+}
+function renderHist() {
+  $('hist').innerHTML = S.snaps.length ? S.snaps.map((s, i) => `<li><div><b>${esc(s.label)}</b><small>rev ${s.rev} · ${esc(s.who)} · ${s.at.toLocaleTimeString()}</small></div><button data-v="${i}">View</button><button data-r="${i}">Restore</button></li>`).join('')
+    : '<li><div><small>No versions yet. Save one, make some edits, then restore it.</small></div></li>';
+}
+
+// ---------- build panes ----------
+$('panes').innerHTML = people.map((p) => `
+  <article class="pane" id="pane${p.id}" style="--c:${p.color}">
+    <div class="ph"><span class="av">${p.name[0]}</span><b>${p.name}</b>${p.id === 0 ? '<small>owner</small>' : ''}<span class="pill">Live</span></div>
+    <div class="pc">
+      <button data-a="net">Go offline</button>
+      <button data-a="bot">Auto-type</button>
+      ${p.id ? `<select data-a="role" aria-label="${p.name}'s access"><option value="editor">Can edit</option><option value="viewer">Can view</option></select>` : ''}
+    </div>
+    <div class="ro">View only: the server will refuse edits</div>
+    <div class="ed"><div class="mir" aria-hidden="true"></div><textarea spellcheck="false" aria-label="${p.name}'s editor"></textarea></div>
+    <div class="note"></div>
+  </article>`).join('');
+
+for (const p of people) {
+  const box = $('pane' + p.id);
+  p.el = { box, ta: box.querySelector('textarea'), mir: box.querySelector('.mir'), pill: box.querySelector('.pill'), net: box.querySelector('[data-a=net]'), bot: box.querySelector('[data-a=bot]'), role: box.querySelector('[data-a=role]'), note: box.querySelector('.note') };
+  const ta = p.el.ta;
+  ta.value = p.text;
+  ta.addEventListener('input', () => { localEdit(p, ta.value); sendCursor(p, ta.selectionStart, ta.selectionEnd); });
+  const cur = () => sendCursor(p, ta.selectionStart, ta.selectionEnd);
+  ['select', 'keyup', 'click'].forEach((ev) => ta.addEventListener(ev, cur));
+  ta.addEventListener('scroll', () => { p.el.mir.scrollTop = ta.scrollTop; });
+  p.el.net.addEventListener('click', () => setOnline(p, !p.online));
+  p.el.bot.addEventListener('click', () => { p.bot = !p.bot; renderPane(p); });
+  if (p.el.role) p.el.role.addEventListener('change', (e) => {
+    S.roles[p.id] = e.target.value;
+    log(`<b>Alice</b><span>changed ${p.name}'s access to ${e.target.value}</span>`, people[0].color);
+    down(p, { type: 'role', role: e.target.value });
+    if (!S.conns.has(p.id)) p.role = e.target.value; // applies on reconnect
+  });
+  S.conns.add(p.id);
+  makeSync(p, 0);
+}
+
+// ---------- auto-typing "bots" to create concurrent edits ----------
+setInterval(() => {
+  for (const p of people) {
+    if (!p.bot || p.role === 'viewer' || !p.sync) continue;
+    if (!p.botLeft) {
+      const ends = [];
+      for (let i = 0; i < p.text.length; i++) if (p.text[i] === '\n' && i > 0 && p.text[i - 1] !== '\n') ends.push(i);
+      p.botPos = ends.length ? ends[Math.floor(Math.random() * ends.length)] : p.text.length;
+      p.botLeft = PHRASES[Math.floor(Math.random() * PHRASES.length)];
+      if (p.text.length > 900) { p.botLeft = ''; p.bot = false; renderPane(p); continue; }
+    }
+    const ch = p.botLeft[0];
+    p.botLeft = p.botLeft.slice(1);
+    const pos = Math.min(p.botPos, p.text.length);
+    const nt = p.text.slice(0, pos) + ch + p.text.slice(pos);
+    const ta = p.el.ta, focused = document.activeElement === ta;
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    ta.value = nt;
+    if (focused) ta.setSelectionRange(a > pos ? a + 1 : a, b > pos ? b + 1 : b);
+    p.botPos = pos;
+    localEdit(p, nt);
+    p.botPos = pos + 1;
+    sendCursor(p, p.botPos, p.botPos);
+  }
+}, 120);
+
+// ---------- global status ----------
+setInterval(() => {
+  const el = $('sync');
+  const off = people.filter((p) => !p.online);
+  const busy = people.some((p) => p.online && (!p.sync || p.sync.pending));
+  const same = people.every((p) => p.text === S.doc);
+  if (same && !busy) { el.textContent = 'All copies match'; el.className = 'sync'; }
+  else if (off.length) { el.textContent = `${off.map((p) => p.name).join(' & ')} offline: copies differ until reconnect`; el.className = 'sync busy'; }
+  else { el.textContent = 'Syncing…'; el.className = 'sync busy'; }
+  for (const p of people) {
+    const waiting = p.sync ? (p.sync.outstanding ? 1 : 0) + (p.sync.buffer ? 1 : 0) : 0;
+    const want = !p.online ? (waiting ? 'Offline · edits waiting' : 'Offline') : waiting ? 'Sending…' : 'Live';
+    if (p.el.pill.textContent !== want) renderPane(p);
+  }
+}, 200);
+
+// ---------- controls ----------
+$('lat').addEventListener('input', (e) => { latency = +e.target.value; $('latv').textContent = latency + ' ms'; });
+$('race').addEventListener('click', () => {
+  // Alice and Bob both insert at the end of the title line before either sees the other
+  for (const [p, word] of [[people[0], ' — Alice was here'], [people[1], ' — Bob too']]) {
+    if (p.role === 'viewer') continue;
+    const at = p.text.indexOf('\n') < 0 ? p.text.length : p.text.indexOf('\n');
+    const nt = p.text.slice(0, at) + word + p.text.slice(at);
+    p.el.ta.value = nt;
+    localEdit(p, nt);
+  }
+  toast('Alice and Bob typed at the same spot. Watch the server rebase one of them.');
+});
+$('reset').addEventListener('click', () => {
+  S.doc = START; S.rev = 0; S.hist = []; S.snaps = []; S.roles = {}; S.conns = new Set(); rebased = 0;
+  $('log').innerHTML = '';
+  for (const p of people) {
+    Object.assign(p, { online: true, session: p.session + 1, text: START, cursors: {}, up: {}, down: {}, bot: false, botPos: -1, botLeft: '', role: 'editor', note: '' });
+    p.el.ta.value = START;
+    S.conns.add(p.id);
+    makeSync(p, 0);
+    renderPane(p);
+  }
+  renderServer(); renderHist();
+  $('prev').hidden = true;
+  log('<b>Server</b><span>document reset</span>');
+});
+$('saveF').addEventListener('submit', (e) => {
+  e.preventDefault();
+  snapshot($('label').value.trim() || 'Saved version', 'Alice');
+  $('label').value = '';
+  toast('Version saved. Make some edits, then restore it.');
+});
+$('hist').addEventListener('click', (e) => {
+  const v = e.target.dataset.v, r = e.target.dataset.r;
+  if (v !== undefined) { const pv = $('prev'); pv.hidden = false; pv.textContent = S.snaps[v].doc; }
+  if (r !== undefined) { $('prev').hidden = true; restore(S.snaps[r]); }
+});
+
+people.forEach(renderPane);
+renderServer(); renderHist();
+log('<b>Server</b><span>document opened by Alice, Bob and Carol</span>');
+}
+</script>
+</body>
+</html>
